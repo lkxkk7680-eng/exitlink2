@@ -6,13 +6,13 @@
 #   bash install.sh --uninstall [--purge]  remove the service and program; --purge also deletes data and the user
 set -euo pipefail
 fail() { echo "ExitLink: $*" >&2; exit 1; }
-[[ $(uname -s) == Linux ]] || fail 'Linux with systemd is required.'
+[[ $(uname -s) == Linux ]] || fail '需要 Linux 且必须使用 systemd。'
 base=/opt/exitlink
 cli=/usr/local/bin/exitlink
 lock_install() {
     # The socket worker already holds this same open file description across the installer handoff.
     if [[ ! /proc/self/fd/9 -ef /run/exitlink-install.lock ]]; then exec 9>/run/exitlink-install.lock; fi
-    flock -n 9 || fail 'Another ExitLink installation is running.'
+    flock -n 9 || fail '另一个 ExitLink 安装进程正在运行，请稍后再试。'
 }
 remove_update_socket() {
     if [[ -f /etc/systemd/system/exitlink-update.socket ]]; then
@@ -23,8 +23,8 @@ remove_update_socket() {
     rm -f /run/exitlink-update.status
 }
 uninstall() {
-    [[ $EUID -eq 0 ]] || fail 'Run as root to uninstall.'
-    command -v systemctl >/dev/null || fail 'Missing systemctl'
+    [[ $EUID -eq 0 ]] || fail '卸载需要 root 权限。'
+    command -v systemctl >/dev/null || fail '找不到 systemctl'
     if command -v flock >/dev/null; then lock_install; fi
     remove_update_socket
     systemctl disable --now exitlink.service 2>/dev/null || true
@@ -34,21 +34,21 @@ uninstall() {
     if [[ -L $cli && $(readlink "$cli") == "$base"/* ]]; then rm -f -- "$cli"; fi
     rm -rf -- "$base/current" "$base"/.current.* "$base/releases" "$base/install-source"
     if [[ $1 != purge ]]; then
-        echo "ExitLink was removed. Data and the exitlink user were kept; rerun with --uninstall --purge to delete $base/data."
+        echo "ExitLink 已卸载。数据和 exitlink 用户已保留；如需连数据一起删除，请重新执行 --uninstall --purge（会删除 $base/data）。"
         return
     fi
     rm -rf -- "$base/data"
     rmdir -- "$base" 2>/dev/null || true
     if id -u exitlink >/dev/null 2>&1 && ! userdel exitlink; then
-        echo 'ExitLink: Could not remove the exitlink user. Remove it manually.' >&2
+        echo 'ExitLink: 无法删除 exitlink 用户，请手动处理。' >&2
     fi
     if getent group exitlink >/dev/null && ! groupdel exitlink; then
-        echo 'ExitLink: Could not remove the exitlink group. Remove it manually.' >&2
+        echo 'ExitLink: 无法删除 exitlink 用户组，请手动处理。' >&2
     fi
-    echo 'ExitLink and its data were removed.'
+    echo 'ExitLink 及其数据已全部删除。'
 }
 if [[ ${1:-} == --uninstall ]]; then
-    [[ $# -eq 1 || ($# -eq 2 && $2 == --purge) ]] || fail 'Usage: bash install.sh --uninstall [--purge]'
+    [[ $# -eq 1 || ($# -eq 2 && $2 == --purge) ]] || fail '用法：bash install.sh --uninstall [--purge]'
     uninstall "${2:+purge}"
     exit 0
 fi
@@ -102,22 +102,22 @@ panel=auto
 case ${1:-} in
     --loopback) panel=loopback; shift ;;
     --public) panel=auto; shift ;;
-    --public=*) panel=${1#*=}; valid_ip "$panel" || fail 'Expected --public=IPv4'; shift ;;
+    --public=*) panel=${1#*=}; valid_ip "$panel" || fail '--public= 后面需要跟一个合法的 IPv4 地址'; shift ;;
 esac
 case $(uname -m) in
     x86_64) arch=x64 ;;
     aarch64|arm64) arch=arm64 ;;
-    *) fail 'Supported architectures: x86_64, aarch64.' ;;
+    *) fail '仅支持 x86_64 和 aarch64 架构。' ;;
 esac
-[[ $# -ge 1 && $# -le 2 ]] || fail 'Usage: bash install.sh [--self-signed] [--public[=IPv4] | --loopback] (owner/repo [vX.Y.Z] | --local DIRECTORY) | --uninstall [--purge]'
+[[ $# -ge 1 && $# -le 2 ]] || fail '用法：bash install.sh [--self-signed] [--public[=IPv4] | --loopback] (owner/repo [vX.Y.Z] | --local 目录) | --uninstall [--purge]'
 if [[ $1 == --local ]]; then
-    [[ $# -eq 2 && -d $2 ]] || fail 'Missing local package directory.'
+    [[ $# -eq 2 && -d $2 ]] || fail '缺少本地安装包目录（--local 后面要跟目录路径）。'
 else
-    [[ $1 =~ ^[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+$ ]] || fail 'Use owner/repo as the first argument.'
-    [[ $# -eq 1 || $2 =~ ^v[0-9][0-9A-Za-z.-]*$ ]] || fail 'Invalid version tag.'
+    [[ $1 =~ ^[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+$ ]] || fail '第一个参数请写 owner/repo，例如 lkxkk7680-eng/exitlink2。'
+    [[ $# -eq 1 || $2 =~ ^v[0-9][0-9A-Za-z.-]*$ ]] || fail '版本号格式不对，应形如 v1.1.0。'
 fi
-[[ $EUID -eq 0 ]] || fail 'Run as root, for example with sudo.'
-if [[ ! -d /run/systemd/system ]] || ! command -v systemctl >/dev/null; then fail 'systemd is not running.'; fi
+[[ $EUID -eq 0 ]] || fail '请用 root 运行，例如 sudo bash install.sh ...。'
+if [[ ! -d /run/systemd/system ]] || ! command -v systemctl >/dev/null; then fail 'systemd 没有在运行，本安装方式需要 systemd。'; fi
 
 # Packages bundle the .NET runtime and Xray, so .NET itself is never installed. The runtime still needs libstdc++,
 # libgcc_s and OpenSSL (loaded at run time), outbound TLS needs CA certificates, and this script needs the tools below.
@@ -162,7 +162,7 @@ ensure_dependencies() {
         package=$(package_for "$manager" "$item")
         [[ " ${packages[*]} " == *" $package "* ]] || packages+=("$package")
     done
-    echo "ExitLink: Installing missing dependencies with $manager: ${packages[*]}"
+    echo "ExitLink: 正在用 $manager 安装缺少的依赖：${packages[*]}"
     case $manager in
         apt-get)
             DEBIAN_FRONTEND=noninteractive apt-get -q -o DPkg::Lock::Timeout=120 update &&
@@ -181,12 +181,12 @@ lock_install
 dynamic=no
 if [[ $panel == auto ]]; then dynamic=yes; panel=$(detect_ip); fi
 if [[ $panel != loopback ]]; then
-    echo 'Public HTTPS will listen on all IPv4 interfaces. Restrict TCP 5080 to trusted administrators.'
-    echo 'HTTP on 5080 and, if available, TCP 80 redirects to HTTPS on 5080.'
+    echo '面板 HTTPS 会监听所有 IPv4 网卡，请只把 5080 端口放行给可信的管理 IP。'
+    echo '访问 http://IP:5080 会自动跳转到 HTTPS；如果 80 端口空闲，不带端口访问也会跳转。'
     if [[ $acme == yes ]]; then
-        echo "Automatic IP certificates: this installation accepts the Let's Encrypt subscriber agreement (https://letsencrypt.org/repository/)."
-        echo 'Public IPs appear in certificate transparency logs. Use --self-signed to opt out.'
-        echo 'Allow inbound TCP 80 for validation and renewals, or TCP 443 if 80 is already in use. No firewall ports are opened.'
+        echo "将自动为公网 IP 申请证书：本次安装视为接受 Let's Encrypt 订户协议（https://letsencrypt.org/repository/）。"
+        echo '公网 IP 会出现在证书透明度日志中；不希望公开请改用 --self-signed（自签证书）。'
+        echo '请放行入方向 TCP 80 用于证书签发和续期；80 已被占用时改用 443。安装脚本不会自动修改防火墙。'
     fi
 fi
 
@@ -205,7 +205,7 @@ else
 fi
 cd "$work"
 read -r digest _ < "$name.sha256"
-[[ $digest =~ ^[0-9a-f]{64}$ ]] || fail 'Invalid checksum file.'
+[[ $digest =~ ^[0-9a-f]{64}$ ]] || fail '校验文件格式不正确。'
 printf '%s  %s\n' "$digest" "$name" | sha256sum --check -
 install -d -m 755 "$base" "$base/releases"
 release=$(mktemp -d "$base/releases/build.XXXXXXXX")
@@ -237,15 +237,15 @@ if command -v ldd >/dev/null; then
     problems=$(cd "$release" && ldd ExitLink.Web libhostfxr.so libhostpolicy.so libcoreclr.so libclrjit.so libSystem.Native.so \
         libSystem.Security.Cryptography.Native.OpenSsl.so libe_sqlite3.so 2>&1 | grep 'not found' || true)
     [[ -z $problems ]] || reject "The bundled .NET runtime cannot run on this system, usually because glibc is too old." \
-        "Use a current distribution such as Debian 12 or Ubuntu 22.04."$'\n'"$problems"
+        "请使用较新的发行版，例如 Debian 12 或 Ubuntu 22.04。"$'\n'"$problems"
 fi
 if ! id -u exitlink >/dev/null 2>&1; then
     useradd --system --user-group --home-dir "$base/data" --shell /usr/sbin/nologin exitlink
 fi
-[[ $(id -u exitlink) != 0 && $(id -gn exitlink) == exitlink ]] || reject 'Expected a dedicated non-root exitlink user and group.'
+[[ $(id -u exitlink) != 0 && $(id -gn exitlink) == exitlink ]] || reject '需要一个专用的非 root 用户 exitlink 及其同名用户组。'
 install -d -m 700 -o exitlink -g exitlink "$base/data"
 if [[ $panel != loopback ]]; then
-    echo 'Before first setup, restrict TCP 5080 to trusted administrators. The first person to finish setup controls the panel.'
+    echo '初始化之前请把 5080 只放行给可信管理员：第一个完成初始化的人将成为面板管理员。'
 fi
 previous=$(readlink "$base/current" || true)
 activate() {
@@ -270,10 +270,10 @@ healthy() {
 }
 if ! activate "$release" || ! healthy; then
     if [[ $previous = "$base"/releases/* && -d $previous ]]; then
-        echo 'New version did not become ready. Restoring previous executable.' >&2
+        echo '新版本没有正常启动，正在回退到上一个版本。' >&2
         if activate "$previous"; then rm -rf -- "$release"; fi
     fi
-    fail 'Check journalctl -u exitlink.service. Data was not removed.'
+    fail '请查看 journalctl -u exitlink.service 的日志。数据没有被删除。'
 fi
 cd "$release"
 # Keep the running release and the previous one for rollback. Each release bundles .NET and Xray.
@@ -290,7 +290,7 @@ fi
 if [[ $1 != --local && -f $release/update-repo ]]; then
     install -m 644 "$release/exitlink-update.socket" "$release/exitlink-update@.service" /etc/systemd/system/
     systemctl daemon-reload
-    systemctl enable --now exitlink-update.socket || echo 'ExitLink: Web updates unavailable. Check exitlink-update.socket.' >&2
+    systemctl enable --now exitlink-update.socket || echo 'ExitLink: 网页面板升级功能不可用，请检查 exitlink-update.socket。' >&2
 else
     remove_update_socket
 fi
@@ -300,20 +300,20 @@ if [[ (! -e $cli && ! -L $cli) || (-L $cli && $(readlink "$cli") == "$base"/*) ]
     ln -sfn "$base/current/exitlink-cli" "$cli"
     manage="sudo exitlink"
 else
-    echo "ExitLink: $cli already exists and was left unchanged." >&2
+    echo "ExitLink: $cli 已存在且未被改动。" >&2
     manage="sudo $base/current/exitlink-cli"
 fi
 version=
 if [[ -r $release/VERSION ]]; then read -r version < "$release/VERSION" || true; fi
-echo "ExitLink ${version:-(unknown version)} is running. Manage it with: $manage"
+echo "ExitLink ${version:-(未知版本)} 已启动。管理命令：$manage"
 url=https://127.0.0.1:5080
 if [[ $panel != loopback ]]; then
     if [[ $panel == auto ]]; then
-        echo 'Could not detect public IPv4. Substitute your server IP below, or rerun with --public=IPv4 for a matching certificate.'
+        echo '未能自动识别公网 IPv4。请把下面的 IP 换成你的服务器 IP，或加 --public=IPv4 重新运行，以便签发匹配的证书。'
         panel='<SERVER-IP>'
     fi
     url="https://$panel:5080"
-    echo 'Public HTTPS: verify the IP (especially behind NAT). Allow TCP 5080 only from trusted administrator IPs; keep 10085 private.'
+    echo '面板 HTTPS 地址：请核对 IP（NAT 环境尤其注意）。5080 只放行可信管理 IP；10085 不要对外开放。'
     show_fallback=yes
     if [[ $acme == yes ]]; then
         # Wait briefly for initial issuance, never make reachability or installation depend on the CA.
@@ -323,19 +323,19 @@ if [[ $panel != loopback ]]; then
             sleep 1
         done
         "$release/exitlink-cli" cert status || true
-        echo "Check: $manage cert status"
+        echo "查看证书状态：$manage cert status"
         if runuser -u exitlink -- grep -Eq '^(ready|retry|requesting) [0-9]' /run/exitlink/cert-status 2>/dev/null; then
             show_fallback=no
         else
-            echo "Wait for a trusted certificate before signing in. After checking TCP 80 (or 443 if 80 is busy), retry with: $manage cert retry"
+            echo "请等受信任证书生效后再登录。确认 TCP 80（80 被占用则 443）可从公网访问后，用 $manage cert retry 重试。"
         fi
     fi
     if [[ $show_fallback == yes ]] && command -v openssl >/dev/null; then
-        echo 'Local/fallback self-signed fingerprint only (not the public CA certificate):'
-        openssl x509 -in "$base/data/panel.crt" -noout -fingerprint -sha256 || echo 'Check the server certificate before signing in.'
+        echo '下面是本机自签（回退）证书的指纹，不是公网 CA 证书：'
+        openssl x509 -in "$base/data/panel.crt" -noout -fingerprint -sha256 || echo '登录前请先核对服务器证书。'
     fi
 else
-    echo 'Local only: use SSH forwarding or an HTTPS reverse proxy. Use --loopback again on future upgrades to keep it private.'
+    echo '仅本机模式：请用 SSH 端口转发或 HTTPS 反向代理访问；以后升级仍要带 --loopback 以保持私有。'
 fi
 echo "ExitLink: $url"
-echo 'On a fresh installation, open the panel now and complete the administrator setup wizard.'
+echo '首次安装：现在就可以打开面板，完成管理员初始化向导。'
